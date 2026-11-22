@@ -1,9 +1,11 @@
 """Offline fixtures only. Never contact or modify a real Zotero library/Word."""
-import copy,io,json,re,sys,tempfile,unittest,uuid,zipfile
+import copy,io,json,os,re,sys,tempfile,unittest,uuid,zipfile
 from pathlib import Path
 from unittest.mock import patch
 from email.message import Message
 from urllib.error import HTTPError
+from urllib.request import HTTPHandler
+from urllib.response import addinfourl
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import zcommon as Z,inject,resolve,verify,workflow,zotero_api as api
 
@@ -178,6 +180,60 @@ class APITests(Fixture):
  def test_localhost_only(self):
   for host in ['https://example.invalid/api/','http://user:pass@localhost:23119/api/','http://localhost:23119/not-api/']:
    with self.subTest(host=host),self.assertRaises(ValueError):api.Client(host,'user:0')
+ def test_local_api_ignores_environment_proxy(self):
+  def reply(request):
+   self.assertEqual(request.host,'127.0.0.1:23119')
+   self.assertFalse(request.has_proxy())
+   response=addinfourl(io.BytesIO(b'{}'),Message(),request.full_url,200)
+   response.msg='OK'
+   return response
+  proxy={'http_proxy':'http://example.invalid:8080','no_proxy':''}
+  with patch.dict(os.environ,proxy,clear=True),patch.object(HTTPHandler,'http_open',side_effect=reply) as opened:
+   client=api.Client('http://127.0.0.1:23119/api/','user:0')
+   self.assertEqual(client.request('users/0/items')[0],{})
+   opened.assert_called_once()
+
+ def test_local_api_does_not_follow_redirects(self):
+  for method in ('GET','POST','PATCH'):
+   for status in (301,302,303,307,308):
+    with self.subTest(method=method,status=status):
+     headers=Message();headers['Location']='http://example.invalid/api/destination'
+     url='http://127.0.0.1:23119/api/users/0/items'
+     response=addinfourl(io.BytesIO(b''),headers,url,status)
+     response.msg='Redirect'
+     with patch.object(HTTPHandler,'http_open',return_value=response) as opened:
+      client=api.Client('http://127.0.0.1:23119/api/','user:0')
+      with self.assertRaises(HTTPError) as error:
+       client.request('users/0/items',method,headers={'Zotero-API-Key':'synthetic-token'})
+      self.assertEqual(error.exception.code,status)
+      error.exception.close()
+      opened.assert_called_once()
+
+ def test_patch_accepts_bibliographic_strings_and_creator_shapes(self):
+  api.validate_patch({'title':'Example','volume':'12','DOI':'','creators':[
+   {'creatorType':'author','name':'Example Institute'},
+   {'creatorType':'editor','firstName':'A','lastName':'Example'},
+  ]})
+  api.validate_patch({'creators':[]})
+
+ def test_invalid_patch_stops_before_any_api_request(self):
+  cases=[None,[],{},'title',{'tags':[]},{'unknown':'x'},{'deleted':True},
+         {'title':None},{'volume':1},{'creators':'author'},
+         {'creators':[{'creatorType':'author','name':1}]},
+         {'creators':[{'creatorType':'author','name':'  '}]},
+         {'creators':[{'creatorType':'','name':'Example'}]},
+         {'creators':[{'creatorType':'author','firstName':'A'}]},
+         {'creators':[{'creatorType':'author','name':'Example','extra':'x'}]}]
+  patchfile=self.root/'patch.json'
+  for index,plan in enumerate(cases):
+   with self.subTest(plan=plan):
+    patchfile.write_text(json.dumps(plan))
+    command=['zotero_api.py','--library','user:0','patch','--item-key','TEST0001',
+             '--patch-json',str(patchfile),'--report',str(self.root/f'report-{index}.json'),'--apply']
+    with patch.object(api.Client,'request') as request,patch.object(sys,'argv',command):
+     with self.assertRaises(ValueError):api.main()
+     request.assert_not_called()
+
  def test_import_duplicate_conflict_and_dry_plan(self):
   snapshot={'csl':self.csl};self.assertEqual(api.plan_import(self.evidence,snapshot),[])
   self.assertEqual(len(api.plan_import(self.evidence,{'csl':[]})),2)

@@ -6,12 +6,18 @@ from pathlib import Path
 import zcommon as Z
 from resolve import same_work
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+ def redirect_request(self, req, fp, code, msg, headers, newurl):
+  return None
+
+
 class Client:
  def __init__(self,base,library):
   u=urllib.parse.urlsplit(base)
   Z.require(u.scheme=='http' and u.hostname in ('127.0.0.1','localhost','::1') and not u.username and not u.query and not u.fragment,'Local API must use a loopback HTTP URL')
   Z.require(u.path.rstrip('/')=='/api','Local API path must be /api/')
   kind,ident=library.split(':',1);Z.require(kind in ('user','group') and ident.isdigit(),'Library must be user:<id> or group:<id>')
+  self.opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
   self.base=base.rstrip('/')+'/';self.prefix=('users/' if kind=='user' else 'groups/')+ident;self.server=None
  def request(self,path,method='GET',data=None,headers=None,timeout=30):
   Z.require(not urllib.parse.urlsplit(path).scheme and not path.startswith('/') and '..' not in path.split('/'),'Only API-relative paths allowed')
@@ -20,7 +26,7 @@ class Client:
   if data is not None:h['Content-Type']='application/json'
   h.update(headers or {})
   req=urllib.request.Request(self.base+path,data=json.dumps(data).encode() if data is not None else None,headers=h,method=method)
-  with urllib.request.urlopen(req,timeout=timeout) as f:
+  with self.opener.open(req,timeout=timeout) as f:
    server=f.headers.get('Zotero-Server-ID')
    if self.server:Z.require(server==self.server,'Server ID changed; stop and discard cached versions')
    else:self.server=server
@@ -93,6 +99,32 @@ def plan_import(records,snapshot):
  Z.require(not pending,'Ambiguous import candidates: '+json.dumps(pending,ensure_ascii=False))
  return planned
 
+PATCH_TEXT_FIELDS = {
+ 'title', 'shortTitle', 'abstractNote', 'publicationTitle', 'journalAbbreviation',
+ 'bookTitle', 'websiteTitle', 'websiteType', 'series', 'seriesTitle', 'seriesNumber',
+ 'volume', 'issue', 'edition', 'pages', 'publisher', 'place', 'date', 'accessDate',
+ 'DOI', 'ISBN', 'ISSN', 'url', 'language', 'rights', 'extra',
+}
+PATCH_CREATOR_FIELDS = ({'creatorType', 'name'}, {'creatorType', 'firstName', 'lastName'})
+
+
+def validate_patch(plan):
+ Z.require(isinstance(plan,dict) and bool(plan),'Patch must be a non-empty JSON object')
+ for field,value in plan.items():
+  Z.require(field in PATCH_TEXT_FIELDS or field=='creators','Unsupported bibliographic patch field: '+field)
+  if field!='creators':
+   Z.require(isinstance(value,str),'Patch field must be a string: '+field)
+   continue
+  Z.require(isinstance(value,list),'Patch creators must be an array')
+  for creator in value:
+   Z.require(isinstance(creator,dict) and set(creator) in PATCH_CREATOR_FIELDS,
+             'Each creator needs creatorType and either name or firstName/lastName')
+   Z.require(all(isinstance(v,str) for v in creator.values()),'Creator fields must be strings')
+   Z.require(bool(creator['creatorType'].strip()),'creatorType must be non-empty')
+   name=creator.get('name') if 'name' in creator else creator['firstName']+' '+creator['lastName']
+   Z.require(bool(name.strip()),'Creator name must be non-empty')
+
+
 def save_new(path,value):
  with open(path,'x',encoding='utf-8') as f:json.dump(value,f,ensure_ascii=False,indent=2)
 
@@ -129,7 +161,7 @@ def main():
    journal.store({'status':'readback_verified','created':len(plan),'results':results,'snapshot':after})
   else:
    Z.require(bool(re.fullmatch('[A-Z0-9]{8}',a.item_key)),'Invalid item key')
-   plan=json.loads(Path(a.patch_json).read_text());Z.require(bool(plan) and not set(plan)&{'key','version','itemType','deleted','collections','relations'},'Only explicit bibliographic field patches supported')
+   plan=json.loads(Path(a.patch_json).read_text());validate_patch(plan)
    before,_=client.request(client.prefix+'/items/'+a.item_key)
    journal.store({'status':'ready_to_apply' if a.apply else 'dry_run','before':before,'patch':plan})
    if not a.apply:return

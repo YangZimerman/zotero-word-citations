@@ -1,0 +1,30 @@
+# Python and editor artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.DS_Store
+.idea/
+.vscode/
+
+# Local secrets and configuration
+.env
+.env.*
+*.pem
+*.key
+*.local.*
+
+# Manuscripts, library exports, and workflow output
+*.docx
+*.docm
+*.pdf
+*.bib
+*.ris
+*.sqlite*
+*.json
+*.jsonl
+*.log
+citation-map.md
+work/
+run-work/
+outputs/

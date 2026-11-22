@@ -1,0 +1,4 @@
+interface:
+  display_name: "Zotero Word 动态引用"
+  short_description: "Convert verified numeric Word citations using Zotero APIs"
+  default_prompt: "使用 $zotero-word-citations 将 DOCX 数字引用转换为 Zotero 动态域，保留格式并分别报告代码校验和 Word 验证状态。"

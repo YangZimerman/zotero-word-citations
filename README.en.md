@@ -46,4 +46,6 @@ A user previously confirmed Refresh, citation editing, and editing after saving 
 
 ## Upstream and license
 
-This project is derived from [Amaterasu-kura/zotero-word-citations](https://github.com/Amaterasu-kura/zotero-word-citations), using commit `12f6877eb5f7bcbdfdd4b0b7386204badc91c547` as its reference. It retains the upstream copyright notice and [MIT license](LICENSE).
+This project draws on the implementation in [Amaterasu-kura/zotero-word-citations](https://github.com/Amaterasu-kura/zotero-word-citations) for converting plain-text citations into live Zotero fields. It rewrites the reference matching and document validation workflows and adds integration with the Zotero local API.
+
+The reference commit is `12f6877eb5f7bcbdfdd4b0b7386204badc91c547`. This project retains the upstream copyright notice and [MIT license](LICENSE).

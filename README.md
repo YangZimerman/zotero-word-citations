@@ -46,4 +46,6 @@ cd zotero-word-citations
 
 ## 上游与许可证
 
-本项目派生自 [Amaterasu-kura/zotero-word-citations](https://github.com/Amaterasu-kura/zotero-word-citations)，参考版本为 `12f6877eb5f7bcbdfdd4b0b7386204badc91c547`。保留上游版权声明和 [MIT 许可证](LICENSE)。
+本项目参考了 [Amaterasu-kura/zotero-word-citations](https://github.com/Amaterasu-kura/zotero-word-citations) 的 Zotero 动态域转换实现。在此基础上，本项目重写了文献匹配和文档校验流程，并新增 Zotero 本地 API 接入。
+
+参考提交为 `12f6877eb5f7bcbdfdd4b0b7386204badc91c547`。本项目保留上游版权声明和 [MIT 许可证](LICENSE)。
